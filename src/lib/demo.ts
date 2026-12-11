@@ -142,6 +142,7 @@ export async function loadDemo() {
       status: "PUBLISHED", lat: u.lat, lng: u.lng, city: u.city, state: u.state, createdAt: daysAgo(between(1, 6)) });
   }
   const camp = (k: string) => campaigns.find((c) => c.advertiserId === bizUsers[k].id)!;
+  const bizCity = (k: string) => BIZ.find((b) => b.k === k)!.city;
 
   // ---- creators and their organic posts
   const creators: Record<string, typeof users[number]> = {};
@@ -161,7 +162,7 @@ export async function loadDemo() {
     const c = camp(campaignKey), u = creators[creator];
     const id = createId();
     posts.push({ id, authorId: u.id!, campaignId: c.id, isSponsored: true, type: m.type, category: c.category!, caption: cap, hashtags: (cap.match(/#\w+/g) ?? []).map((h) => h.slice(1)),
-      mediaUrls: [...m.media], thumbnailUrl: m.thumb, durationSec: m.duration, status: status === "APPROVED" ? "PUBLISHED" : "PENDING_REVIEW", lat: c.centerLat, lng: c.centerLng, city: u.city, state: u.state, createdAt: daysAgo(between(1, 4)) });
+      mediaUrls: [...m.media], thumbnailUrl: m.thumb, durationSec: m.duration, status: status === "APPROVED" ? "PUBLISHED" : "PENDING_REVIEW", lat: c.centerLat, lng: c.centerLng, city: bizCity(campaignKey), state: findCity(bizCity(campaignKey))!.state, createdAt: daysAgo(between(1, 4)) });
     submissions.push({ campaignId: c.id, creatorId: u.id!, postId: id, status, earnedGross: earned, fixedPaid: c.creatorModel === "FIXED" && status === "APPROVED" });
   };
   applications.push(
