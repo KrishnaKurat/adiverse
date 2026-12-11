@@ -1,0 +1,31 @@
+# One-command stack: app + PostgreSQL + Redis + settlement job.
+# 1. cp .env.example .env and fill it in   2. docker compose up -d --build
+services:
+  db:
+    image: postgres:16
+    environment: { POSTGRES_USER: adiverse, POSTGRES_PASSWORD: adiverse, POSTGRES_DB: adiverse }
+    volumes: [pgdata:/var/lib/postgresql/data]
+    restart: unless-stopped
+  redis:
+    image: redis:7
+    restart: unless-stopped
+  app:
+    build: .
+    env_file: .env
+    environment:
+      DATABASE_URL: postgresql://adiverse:adiverse@db:5432/adiverse
+      REDIS_URL: redis://redis:6379
+      STORAGE_DIR: /data/storage
+    volumes: [media:/data/storage]
+    ports: ["3000:3000"]
+    depends_on: [db, redis]
+    restart: unless-stopped
+  settle:
+    build: .
+    env_file: .env
+    environment:
+      DATABASE_URL: postgresql://adiverse:adiverse@db:5432/adiverse
+    command: sh -c "while true; do npx tsx scripts/settle.ts; sleep 600; done"
+    depends_on: [db]
+    restart: unless-stopped
+volumes: { pgdata: {}, media: {} }
