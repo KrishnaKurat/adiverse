@@ -44,7 +44,7 @@ export const GET = route(async (req, { params }) => {
     from events where campaign_id = ${id} group by 1 order by 1`);
   const [reach] = await db.select({ n: sql<number>`count(distinct coalesce(${schema.events.userId}, ${schema.events.deviceHash}))::int` }).from(schema.events)
     .where(and(eq(schema.events.campaignId, id), eq(schema.events.type, "IMPRESSION"), eq(schema.events.valid, true)));
-  const [blocked] = await db.select({ n: sql<number>`count(*)::int`, reasons: sql<Record<string, number>>`coalesce(jsonb_object_agg(r, n), '{}'::jsonb)` })
+  const [blocked] = await db.select({ n: sql<number>`coalesce(sum(n),0)::int`, reasons: sql<Record<string, number>>`coalesce(jsonb_object_agg(r, n), '{}'::jsonb)` })
     .from(sql`(select fraud_reason r, count(*)::int n from events where campaign_id = ${id} and not valid group by 1) x`);
   const totals = posts.reduce((a, { p }) => ({
     impressions: a.impressions + p.impressions, views: a.views + p.views, clicks: a.clicks + p.clickCount, claims: a.claims + p.claimCount,
