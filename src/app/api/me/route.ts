@@ -11,10 +11,12 @@ import { CATEGORIES, INDIAN_STATES } from "@/lib/config";
 export const GET = route(async (req) => {
   const u = await getUser(req);
   if (!u) return ok({ user: null });
-  const business = await db.query.businesses.findFirst({ where: eq(schema.businesses.userId, u.id) });
-  const w = await ensureWallet(u.id);
-  const [{ n: followers }] = await db.select({ n: sql<number>`count(*)::int` }).from(schema.follows).where(eq(schema.follows.followingId, u.id));
-  const [{ n: referrals }] = await db.select({ n: sql<number>`count(*)::int` }).from(schema.users).where(eq(schema.users.referredById, u.id));
+  const [business, w, [{ n: followers }], [{ n: referrals }]] = await Promise.all([
+    db.query.businesses.findFirst({ where: eq(schema.businesses.userId, u.id) }),
+    ensureWallet(u.id),
+    db.select({ n: sql<number>`count(*)::int` }).from(schema.follows).where(eq(schema.follows.followingId, u.id)),
+    db.select({ n: sql<number>`count(*)::int` }).from(schema.users).where(eq(schema.users.referredById, u.id)),
+  ]);
   return ok({ user: publicUser(u), business, wallet: { balance: w.balance, pending: w.pending }, followers, referrals });
 });
 

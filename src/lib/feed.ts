@@ -98,7 +98,7 @@ export async function buildFeed(v: Viewer, opts: { verse: VerseT; tab: Tab; excl
     sql`${schema.campaigns.mediaSpent} < ${schema.campaigns.mediaBudget}`,
   ))!);
 
-  const rows = await db.select({ p: schema.posts, c: schema.campaigns, a: { id: schema.users.id, name: schema.users.name, handle: schema.users.handle, avatarUrl: schema.users.avatarUrl, isAdvertiser: schema.users.isAdvertiser }, b: { name: schema.businesses.name, verified: schema.businesses.verified } })
+  const rowsP = db.select({ p: schema.posts, c: schema.campaigns, a: { id: schema.users.id, name: schema.users.name, handle: schema.users.handle, avatarUrl: schema.users.avatarUrl, isAdvertiser: schema.users.isAdvertiser }, b: { name: schema.businesses.name, verified: schema.businesses.verified } })
     .from(schema.posts)
     .leftJoin(schema.campaigns, eq(schema.posts.campaignId, schema.campaigns.id))
     .innerJoin(schema.users, eq(schema.posts.authorId, schema.users.id))
@@ -107,22 +107,21 @@ export async function buildFeed(v: Viewer, opts: { verse: VerseT; tab: Tab; excl
     .orderBy(desc(schema.posts.createdAt))
     .limit(600);
 
-  // Per-viewer state: what they've seen today and what they've liked (for category affinity).
+  // Per-viewer state (fetched in parallel with the candidates): what they've seen today and what they've liked (for category affinity).
   const seen = new Map<string, number>();
   const affinity = new Map<string, number>();
-  if (v.id) {
-    const dayAgo = new Date(Date.now() - 864e5);
-    const imp = await db.select({ postId: schema.events.postId, n: sql<number>`count(*)::int` }).from(schema.events)
+  const dayAgo = new Date(Date.now() - 864e5);
+  const [rows, imp, liked] = await Promise.all([
+    rowsP,
+    v.id ? db.select({ postId: schema.events.postId, n: sql<number>`count(*)::int` }).from(schema.events)
       .where(and(eq(schema.events.userId, v.id), eq(schema.events.type, "IMPRESSION"), gte(schema.events.createdAt, dayAgo)))
-      .groupBy(schema.events.postId);
-    imp.forEach((r) => seen.set(r.postId, r.n));
-    if (v.personalizedAds !== false) {
-      const liked = await db.select({ cat: schema.posts.category, n: sql<number>`count(*)::int` }).from(schema.likes)
-        .innerJoin(schema.posts, eq(schema.likes.postId, schema.posts.id)).where(eq(schema.likes.userId, v.id)).groupBy(schema.posts.category);
-      const total = liked.reduce((a, r) => a + r.n, 0) || 1;
-      liked.forEach((r) => affinity.set(r.cat, r.n / total));
-    }
-  }
+      .groupBy(schema.events.postId) : Promise.resolve([]),
+    v.id && v.personalizedAds !== false ? db.select({ cat: schema.posts.category, n: sql<number>`count(*)::int` }).from(schema.likes)
+      .innerJoin(schema.posts, eq(schema.likes.postId, schema.posts.id)).where(eq(schema.likes.userId, v.id)).groupBy(schema.posts.category) : Promise.resolve([]),
+  ]);
+  imp.forEach((r) => seen.set(r.postId, r.n));
+  const totalLikes = liked.reduce((a, r) => a + r.n, 0) || 1;
+  liked.forEach((r) => affinity.set(r.cat, r.n / totalLikes));
   const interests = new Set((v.personalizedAds === false ? [] : v.interests ?? []).map((x) => x.toLowerCase()));
   const exclude = new Set(opts.exclude);
 
@@ -202,10 +201,13 @@ export async function decorateForViewer(items: Awaited<ReturnType<typeof buildFe
   const ids = items.map((x) => x.row.p.id);
   const liked = new Set<string>(), saved = new Set<string>(), claimed = new Map<string, string>();
   if (viewerId && ids.length) {
-    (await db.select({ id: schema.likes.postId }).from(schema.likes).where(and(eq(schema.likes.userId, viewerId), inArray(schema.likes.postId, ids)))).forEach((r) => liked.add(r.id));
-    (await db.select({ id: schema.saves.postId }).from(schema.saves).where(and(eq(schema.saves.userId, viewerId), inArray(schema.saves.postId, ids)))).forEach((r) => saved.add(r.id));
     const cids = items.map((x) => x.row.p.campaignId).filter(Boolean) as string[];
-    if (cids.length) (await db.select().from(schema.claims).where(and(eq(schema.claims.userId, viewerId), inArray(schema.claims.campaignId, cids)))).forEach((r) => claimed.set(r.campaignId, r.code));
+    const [l, sv, cl] = await Promise.all([
+      db.select({ id: schema.likes.postId }).from(schema.likes).where(and(eq(schema.likes.userId, viewerId), inArray(schema.likes.postId, ids))),
+      db.select({ id: schema.saves.postId }).from(schema.saves).where(and(eq(schema.saves.userId, viewerId), inArray(schema.saves.postId, ids))),
+      cids.length ? db.select().from(schema.claims).where(and(eq(schema.claims.userId, viewerId), inArray(schema.claims.campaignId, cids))) : Promise.resolve([]),
+    ]);
+    l.forEach((r) => liked.add(r.id)); sv.forEach((r) => saved.add(r.id)); cl.forEach((r) => claimed.set(r.campaignId, r.code));
   }
   return items.map(({ row: { p, c, a, b }, reasons }) => ({
     id: p.id, type: p.type, caption: p.caption, hashtags: p.hashtags, category: p.category, mediaUrls: p.mediaUrls,

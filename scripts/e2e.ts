@@ -191,9 +191,11 @@ async function main() {
   check("removed post gone", (await friend.get(`/api/posts/${p2.post.id}`)).status === 404);
   const ex = await viewer.req("GET", "/api/me/export");
   check("data export works", ex.profile?.id === v.user.id, Object.keys(ex));
-  check("account deletion needs password", (await viewer.req("DELETE", "/api/me", { password: "wrong" })).status === 400);
-  check("account deleted", (await viewer.req("DELETE", "/api/me", { password: "password123" })).ok);
-  check("deleted account can't log in", (await viewer.post("/api/auth/login", { email: `viewer.${stamp}@test.adiverse.app`, password: "password123" })).status === 401);
+  const vwal = await viewer.get("/api/wallet");
+  if (vwal.wallet.balance + vwal.wallet.pending > 0) check("deletion blocked while money is in the wallet", (await viewer.req("DELETE", "/api/me", { password: "password123" })).status === 400);
+  check("account deletion needs password", (await mumbai.req("DELETE", "/api/me", { password: "wrong" })).status === 400);
+  check("account deleted", (await mumbai.req("DELETE", "/api/me", { password: "password123" })).ok);
+  check("deleted account can't log in", (await mumbai.post("/api/auth/login", { email: `mumbai.${stamp}@test.adiverse.app`, password: "password123" })).status === 401);
   const ov = await admin.get("/api/admin/overview");
   check("admin overview shows platform revenue", ov.money.platformRevenue > 0, ov.money);
 
